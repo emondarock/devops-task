@@ -1,0 +1,55 @@
+discovery.docker "containers" {
+  host = "unix:///var/run/docker.sock"
+}
+
+discovery.relabel "containers" {
+  targets = discovery.docker.containers.targets
+
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "container"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "service"
+  }
+}
+
+loki.source.docker "containers" {
+  host       = "unix:///var/run/docker.sock"
+  targets    = discovery.relabel.containers.output
+  forward_to = [loki.process.logs.receiver]
+}
+
+loki.process "logs" {
+  forward_to = [loki.write.default.receiver]
+
+  // Alloy reads each container from the start; skip history Loki would reject.
+  stage.drop {
+    older_than = "24h"
+  }
+
+  // Only the app writes our JSON format.
+  stage.match {
+    selector = "{service=\"app\"}"
+
+    stage.json {
+      expressions = { level = "level", path = "path", status = "status" }
+    }
+    // level has a handful of values, so it is cheap as a label.
+    stage.labels {
+      values = { level = "" }
+    }
+    // path and status stay filterable without creating a stream per value.
+    stage.structured_metadata {
+      values = { path = "", status = "" }
+    }
+  }
+}
+
+loki.write "default" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

@@ -1,0 +1,122 @@
+# Use together with docker-compose.yml:
+#   docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up -d --build
+# Only Grafana (and the app's 8080 from the base file) is published on the host.
+x-common: &common
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  app:
+    networks: [default, monitoring]
+
+  prometheus:
+    <<: *common
+    image: prom/prometheus:v3.17.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+    volumes:
+      - ./monitoring/prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+    networks: [monitoring]
+    deploy:
+      resources:
+        limits: { cpus: "0.50", memory: 512M }
+
+  grafana:
+    <<: *common
+    image: grafana/grafana:13.4.0
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    networks: [default, monitoring] # default is only for publishing the port
+    deploy:
+      resources:
+        limits: { cpus: "1.00", memory: 512M }
+
+  loki:
+    <<: *common
+    image: grafana/loki:3.7.11
+    command: -config.file=/etc/loki/loki.yml
+    volumes:
+      - ./monitoring/loki:/etc/loki:ro
+      - loki-data:/loki
+    networks: [monitoring]
+    deploy:
+      resources:
+        limits: { cpus: "0.50", memory: 512M }
+
+  alloy:
+    <<: *common
+    image: grafana/alloy:v1.22.1
+    command: run --storage.path=/var/lib/alloy/data /etc/alloy/config.alloy
+    volumes:
+      - ./monitoring/alloy:/etc/alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro # discovery and log reading
+      - alloy-data:/var/lib/alloy/data
+    networks: [monitoring]
+    deploy:
+      resources:
+        limits: { cpus: "0.50", memory: 256M }
+
+  node-exporter:
+    <<: *common
+    image: prom/node-exporter:v1.13.1
+    # Host network and PID namespaces, so network and process metrics are the host's.
+    # It listens only on the internal bridge address, not on any external interface.
+    network_mode: host
+    pid: host
+    command:
+      - --path.rootfs=/host
+      - --web.listen-address=10.231.0.1:9100
+    volumes:
+      - /:/host:ro # Docker adds rslave propagation where the host supports it
+    read_only: true
+    cap_drop: [ALL]
+    depends_on: [prometheus] # creates the network that owns 10.231.0.1
+    deploy:
+      resources:
+        limits: { cpus: "0.20", memory: 64M }
+
+  cadvisor:
+    <<: *common
+    image: ghcr.io/google/cadvisor:v0.61.1
+    command:
+      - --docker_only=true
+      - --store_container_labels=false
+      - --whitelisted_container_labels=com.docker.compose.service
+      - --housekeeping_interval=15s
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker:/var/lib/docker:ro
+      - /dev/disk:/dev/disk:ro
+    networks: [monitoring]
+    deploy:
+      resources:
+        limits: { cpus: "0.50", memory: 256M }
+
+networks:
+  monitoring:
+    internal: true # no route in or out
+    ipam:
+      config:
+        - subnet: 10.231.0.0/24
+          gateway: 10.231.0.1
+
+volumes:
+  prometheus-data:
+  grafana-data:
+  loki-data:
+  alloy-data:

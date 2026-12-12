@@ -1,5 +1,8 @@
 import json
 import logging
+import os
+import subprocess
+import sys
 
 from fastapi.testclient import TestClient
 
@@ -59,3 +62,14 @@ def test_logs_are_json_with_request_fields():
     assert line["status"] == 200
     assert line["environment"] == "local"
     assert line["timestamp"].endswith("+00:00")
+
+
+def test_debug_error_returns_500_locally():
+    assert client.get("/debug/error").status_code == 500
+
+
+def test_debug_error_does_not_exist_outside_local():
+    code = "import main; print(any(getattr(r, 'path', '') == '/debug/error' for r in main.app.routes))"
+    env = {**os.environ, "APP_ENV": "staging"}
+    out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, check=True)
+    assert out.stdout.strip() == "False"
