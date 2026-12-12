@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: devops-task
+  labels:
+    # The API server rejects any pod here that is not hardened.
+    pod-security.kubernetes.io/enforce: restricted

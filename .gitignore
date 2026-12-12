@@ -10,3 +10,4 @@ coverage.xml
 health_log.txt*
 *.pdf
 PLAN.md
+k8s/secret.env
