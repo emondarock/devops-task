@@ -2,12 +2,13 @@ name: PR checks
 
 on:
   pull_request:
+  workflow_call: # reused by release.yml as its gate
 
 permissions:
   contents: read
 
 concurrency:
-  group: pr-${{ github.event.pull_request.number }}
+  group: pr-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 # Actions are pinned by commit SHA and tools by version/digest: tags can be moved.

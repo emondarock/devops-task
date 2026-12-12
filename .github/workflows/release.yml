@@ -1,0 +1,100 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# One release at a time; never cancel a deploy halfway.
+concurrency:
+  group: release-staging
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    name: Checks
+    uses: ./.github/workflows/pr.yml
+
+  build:
+    name: Build and push multi-arch image
+    needs: checks
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write # GitHub OIDC; no AWS keys are stored
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: meta
+        run: echo "version=$(cat VERSION).${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2.2.1
+      # ECR tags are immutable, so a re-run must not push the same tags again.
+      - id: exists
+        run: |
+          if aws ecr describe-images --repository-name devops-task --image-ids imageTag="$GITHUB_SHA" >/dev/null 2>&1; then
+            echo "image=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        if: steps.exists.outputs.image != 'true'
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: steps.exists.outputs.image != 'true'
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        if: steps.exists.outputs.image != 'true'
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          provenance: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          build-args: |
+            VERSION=${{ steps.meta.outputs.version }}
+            REVISION=${{ github.sha }}
+          tags: |
+            ${{ steps.ecr.outputs.registry }}/devops-task:${{ github.sha }}
+            ${{ steps.ecr.outputs.registry }}/devops-task:${{ steps.meta.outputs.version }}
+
+  deploy:
+    name: Deploy to staging
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      INSTANCE_ID: ${{ vars.INSTANCE_ID }}
+      APP_URL: ${{ vars.APP_URL }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Record the running image tag
+        id: previous
+        run: |
+          image=$(bash scripts/ssm_run.sh "$INSTANCE_ID" "docker inspect -f '{{.Config.Image}}' app")
+          echo "tag=${image##*:}" >> "$GITHUB_OUTPUT"
+      # deploy.sh health-checks on the host and rolls back by itself if the new container is unhealthy.
+      - name: Deploy
+        run: bash scripts/ssm_run.sh "$INSTANCE_ID" "/usr/local/bin/deploy.sh $GITHUB_SHA"
+      # Second check from outside: catches problems the host cannot see (security group, port mapping).
+      - name: Smoke test
+        id: smoke
+        run: curl -fsS --retry 5 --retry-delay 3 --retry-all-errors --max-time 5 "$APP_URL/health"
+      - name: Roll back after a failed smoke test
+        if: failure() && steps.smoke.outcome == 'failure' && steps.previous.outputs.tag != ''
+        env:
+          PREVIOUS: ${{ steps.previous.outputs.tag }}
+        run: bash scripts/ssm_run.sh "$INSTANCE_ID" "/usr/local/bin/deploy.sh $PREVIOUS"
+      - name: Summary
+        if: success()
+        run: echo "Deployed ${{ needs.build.outputs.version }} ($GITHUB_SHA) to $APP_URL" >> "$GITHUB_STEP_SUMMARY"
