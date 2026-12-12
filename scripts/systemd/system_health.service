@@ -1,0 +1,17 @@
+# Install: copy system_health.sh to /usr/local/bin/ and both units to /etc/systemd/system/, then
+#   systemctl daemon-reload && systemctl enable --now system_health.timer
+# cron alternative (/etc/cron.d/system_health):
+#   */5 * * * * root /usr/local/bin/system_health.sh --log /var/log/system_health/health_log.txt >/dev/null
+[Unit]
+Description=Host health check
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/system_health.sh --log /var/log/system_health/health_log.txt
+# A warning (1) is recorded but does not mark the unit failed; critical (2) does.
+SuccessExitStatus=1
+LogsDirectory=system_health
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=true

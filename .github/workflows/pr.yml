@@ -59,6 +59,8 @@ jobs:
         run: git ls-files -z '*.sh' | xargs -0 --no-run-if-empty shellcheck
       - name: deploy script self-check
         run: bash scripts/test_deploy.sh
+        - name: health script self-check
+          run: bash scripts/test_system_health.sh
 
   scan:
     name: Image build and vulnerability scan
