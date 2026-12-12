@@ -56,6 +56,8 @@ jobs:
         run: docker run --rm -i "$HADOLINT_IMAGE" < Dockerfile
       - name: shellcheck
         run: git ls-files -z '*.sh' | xargs -0 --no-run-if-empty shellcheck
+      - name: deploy script self-check
+        run: bash scripts/test_deploy.sh
 
   scan:
     name: Image build and vulnerability scan
