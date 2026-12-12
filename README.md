@@ -205,7 +205,9 @@ For production, use `terraform init -reconfigure -backend-config=envs/production
 
 Destroy with `terraform destroy -var-file=envs/staging.tfvars`. Before destroying `bootstrap`, empty the versioned state bucket.
 
-Evidence: [plan](docs/evidence/terraform-staging-plan.txt), [staging apply](docs/evidence/terraform-staging-apply.txt), [bootstrap apply](docs/evidence/terraform-bootstrap-apply.txt).
+Evidence: [plan](docs/evidence/terraform-staging-plan.txt), [staging apply](docs/evidence/terraform-staging-apply.txt), [bootstrap apply](docs/evidence/terraform-bootstrap-apply.txt), [running staging environment](docs/evidence/aws-staging.txt), [destroy](docs/evidence/terraform-destroy.txt).
+
+**The AWS resources have been destroyed after testing**, so the Release workflow is disabled. To run it again, apply Terraform, update the repository variables and enable the workflow.
 
 ## CI/CD
 
