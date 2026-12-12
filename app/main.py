@@ -18,7 +18,12 @@ APP_VERSION = os.getenv("APP_VERSION", "dev")
 LABELS = ["method", "path", "status"]
 REQUESTS = Counter("http_requests_total", "HTTP requests", LABELS)
 ERRORS = Counter("http_errors_total", "HTTP requests that returned 5xx", LABELS)
-LATENCY = Histogram("http_request_duration_seconds", "HTTP request latency", ["method", "path"])
+LATENCY = Histogram(
+    "http_request_duration_seconds",
+    "HTTP request latency",
+    ["method", "path"],
+    buckets=(0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5),
+)
 
 _STANDARD_ATTRS = set(logging.makeLogRecord({}).__dict__) | {"message", "color_message", "taskName"}
 
@@ -89,6 +94,14 @@ def health():
 @app.get("/metrics")
 def metrics():
     return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+
+# Deliberate failure for trying out dashboards and alerts. Never registered in staging or production.
+if APP_ENV == "local":
+
+    @app.get("/debug/error")
+    def debug_error():
+        raise RuntimeError("deliberate error from /debug/error")
 
 
 if __name__ == "__main__":
