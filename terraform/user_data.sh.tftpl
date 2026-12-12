@@ -1,0 +1,17 @@
+#!/bin/bash
+set -euo pipefail
+
+dnf install -y docker
+systemctl enable --now docker
+
+cat > /etc/devops-task.env <<'EOF'
+REGION=${region}
+REPOSITORY=${repository}
+LOG_GROUP=${log_group}
+APP_ENV=${environment}
+EOF
+
+echo '${deploy_sh}' | base64 -d > /usr/local/bin/deploy.sh
+chmod 755 /usr/local/bin/deploy.sh
+
+/usr/local/bin/deploy.sh '${image_tag}'
