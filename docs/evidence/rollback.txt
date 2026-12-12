@@ -1,0 +1,17 @@
+$ curl http://13.212.113.60/    (before)
+{"message":"Hello from DevOps Task!","status":"running","version":"0.2.2"}
+$ ssm_run.sh i-0daff915bd5eb8d0b '/usr/local/bin/deploy.sh broken-demo'
+108971298669.dkr.ecr.ap-southeast-1.amazonaws.com/devops-task:broken-demo
+
+WARNING! Your password will be stored unencrypted in /root/.docker/config.json.
+Configure a credential helper to remove this warning. See
+https://docs.docker.com/engine/reference/commandline/login/#credentials-store
+
+health check failed for 108971298669.dkr.ecr.ap-southeast-1.amazonaws.com/devops-task:broken-demo
+rolling back to 108971298669.dkr.ecr.ap-southeast-1.amazonaws.com/devops-task:f0d36621a6fe0ede947fa32ee2086f98d89cd9a0
+rollback healthy
+failed to run commands: exit status 1
+SSM command Failed
+exit code: 1
+$ curl http://13.212.113.60/    (after)
+{"message":"Hello from DevOps Task!","status":"running","version":"0.2.2"}
